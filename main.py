@@ -10,8 +10,10 @@ Examples:
 """
 
 import argparse
+import json
 import os
 import random
+import time
 
 import numpy as np
 import pandas as pd
@@ -24,6 +26,7 @@ from trainer_utils import Trainer
 FEATURES = ["language", "sentence"]
 LABEL = "label"
 NUM_CLASSES = 2
+RESULTS_LOG = "./runs/results.jsonl"  # one line per run, read by experiments/summarize.py
 
 
 def parse_args():
@@ -40,6 +43,9 @@ def parse_args():
     group.add_argument("--vocab-size", type=int, default=4000)
     group.add_argument("--min-frequency", type=int, default=2)
     group.add_argument("--max-length", type=int, default=64)
+    group.add_argument("--language-token", action=argparse.BooleanOptionalAction, default=True,
+                       help="prepend a language token (--no-language-token is for ablation only: "
+                            "the evaluation script always passes the language column)")
 
     group = parser.add_argument_group("model (defaults come from DEFAULT_CONFIG in model.py)")
     group.add_argument("--architecture", choices=["bilstm", "bow"], default=DEFAULT_CONFIG["architecture"])
@@ -62,6 +68,8 @@ def parse_args():
     group = parser.add_argument_group("weights & biases")
     group.add_argument("--project", default="multilingual-acceptability")
     group.add_argument("--run-name", default=None)
+    group.add_argument("--group", default=None, help="groups runs, e.g. one group per experiment phase")
+    group.add_argument("--tags", nargs="*", default=None)
     return parser.parse_args()
 
 
@@ -102,7 +110,8 @@ def main():
 
     # 2) Data: the same calls as the evaluation script.
     tokenizer = Tokenizer(pretrained_path=tokenizer_path)
-    preprocessor = Preprocessor(feature_columns=FEATURES, label_column=LABEL, tokenizer=tokenizer)
+    features = FEATURES if args.language_token else [f for f in FEATURES if f != "language"]
+    preprocessor = Preprocessor(feature_columns=features, label_column=LABEL, tokenizer=tokenizer)
     training_dataset = Dataset(args.train_path, preprocessor, batch_size=args.batch_size, shuffle=True)
     training_dataset = training_dataset.prepare_data()
     # Batch size 32 and no shuffle, as in the evaluation script, so the logged
@@ -124,13 +133,21 @@ def main():
     trainer = Trainer(model, optimizer, loss_fn, args.project, device=device,
                       patience=args.patience if args.patience > 0 else None,
                       grad_clip=args.grad_clip if args.grad_clip > 0 else None,
-                      config=config, run_name=args.run_name,
-                      language_token_ids=tokenizer.language_token_ids)
-    trainer.train(training_dataset, validation_dataset, epochs=args.epochs)
+                      config=config, run_name=args.run_name, group=args.group, tags=args.tags,
+                      # Per-language metrics read the language token, so they need one.
+                      language_token_ids=tokenizer.language_token_ids if args.language_token else {})
+    best = trainer.train(training_dataset, validation_dataset, epochs=args.epochs)
 
     # 5) The trainer restored the best epoch; save it and check that it loads.
     model.save(model_path)
     check_loadable(tokenizer_path, model_path)
+
+    # 6) A local record of the run, for summaries without the W&B API.
+    os.makedirs(os.path.dirname(RESULTS_LOG), exist_ok=True)
+    with open(RESULTS_LOG, "a", encoding="utf-8") as f:
+        record = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "wandb_run_id": trainer.run_id,
+                  "config": config, "best": best}
+        f.write(json.dumps(record) + "\n")
 
 
 if __name__ == "__main__":

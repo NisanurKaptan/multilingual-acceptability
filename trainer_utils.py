@@ -28,15 +28,20 @@ class Trainer:
         self.patience = 5              # epochs without a better val F1 before stopping; None never stops
         self.config = {}               # hyperparameters saved with the W&B run
         self.run_name = None           # W&B run name; None lets W&B choose one
+        self.group = None              # W&B group, e.g. one per experiment phase
+        self.tags = None               # W&B tags
         self.language_token_ids = {}   # e.g. {"english": 2}: adds per-language F1 to the results
 
         self.__dict__.update(kwargs)
         self.model = self.model.to(self.device)
+        self.run_id = None             # set by train()
 
     def train(self, training_data: DataLoader, validation_data: DataLoader, epochs: int):
         best_result, best_state, epochs_without_gain = None, None, 0
 
-        with wandb.init(project=self.project_name, name=self.run_name, config=self.config) as run:
+        with wandb.init(project=self.project_name, name=self.run_name, config=self.config,
+                        group=self.group, tags=self.tags) as run:
+            self.run_id = run.id
             for epoch in range(epochs):
                 start = time.time()
                 train_result = self.train_loop(training_data)
