@@ -18,9 +18,14 @@
 from torch.utils.data import TensorDataset, DataLoader
 import torch
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
+import json
+import os
+
 import pandas as pd
 import numpy as np
+from tokenizers import Tokenizer as HFTokenizer
+from tokenizers import models, normalizers, pre_tokenizers, trainers
 
 class Dataset:
     def __init__(self, path, preprocessor, batch_size, shuffle):
@@ -71,19 +76,126 @@ class Preprocessor:
         raise NotImplemented("!! Implement Preprocessor.prepare_labels function")
 
 
-##########################################################################
-# ! Update Tokenizer functions (preprocess_feature and select_labels)
-##########################################################################
 class Tokenizer:
-    def __init__(self, pretrained_path="./saved_objects/tokenizer", **kwargs):
-        super().__init__(**kwargs)
+    """Subword (BPE) or word-level tokenizer, trained on the training sentences.
+
+    Files in `pretrained_path`:
+        tokenizer.json         vocabulary and merge rules (HF `tokenizers` format)
+        tokenizer_config.json  settings this class needs at load time
+
+    Token ids: [PAD] = 0, [UNK] = 1, then one token per language.
+    """
+
+    PAD_TOKEN = "[PAD]"
+    UNK_TOKEN = "[UNK]"
+    DEFAULT_LANGUAGE_TOKENS = {"english": "[EN]", "french": "[FR]", "german": "[DE]"}
+
+    def __init__(self, pretrained_path: str = "./saved_objects/tokenizer",
+                 model_type: str = "bpe", vocab_size: int = 4000,
+                 min_frequency: int = 2, max_length: int = 64):
+        if model_type not in ("bpe", "word"):
+            raise ValueError(f"model_type must be 'bpe' or 'word', got {model_type!r}")
+
         self.pretrained_path = pretrained_path
+        self.model_type = model_type
+        self.target_vocab_size = vocab_size
+        self.min_frequency = min_frequency
+        self.max_length = max_length
+        self.language_tokens = dict(self.DEFAULT_LANGUAGE_TOKENS)
+
+        # The underlying HF tokenizer. Set by train() or from_pretrained().
+        self._tokenizer = None
+
+    @property
+    def special_tokens(self) -> List[str]:
+        # The order fixes the ids: [PAD] = 0, [UNK] = 1, then the language tokens.
+        return [self.PAD_TOKEN, self.UNK_TOKEN, *self.language_tokens.values()]
+
+    @property
+    def vocab_size(self) -> int:
+        self._check_loaded()
+        return self._tokenizer.get_vocab_size()
 
     def train(self, texts: List[str]):
-        raise NotImplementedError
-    
-    def tokenize(self, text: str) -> Dict:
-        raise NotImplementedError
-        
+        if self.model_type == "bpe":
+            model = models.BPE(unk_token=self.UNK_TOKEN)
+            trainer = trainers.BpeTrainer(vocab_size=self.target_vocab_size,
+                                          min_frequency=self.min_frequency,
+                                          special_tokens=self.special_tokens)
+        else:
+            model = models.WordLevel(unk_token=self.UNK_TOKEN)
+            trainer = trainers.WordLevelTrainer(vocab_size=self.target_vocab_size,
+                                                min_frequency=self.min_frequency,
+                                                special_tokens=self.special_tokens)
+
+        tokenizer = HFTokenizer(model)
+        # NFC: one byte sequence for accented letters such as "é" and "ü".
+        # No lowercasing: case is grammatical in German.
+        tokenizer.normalizer = normalizers.NFC()
+        # Split on whitespace and punctuation before the model sees the text.
+        tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
+        tokenizer.train_from_iterator(texts, trainer=trainer)
+
+        self._tokenizer = tokenizer
+        self._set_fixed_length()
+        self.save()
+        return self
+
+    def tokenize(self, text: str, language: str = None) -> Dict:
+        self._check_loaded()
+        if language is not None:
+            if language not in self.language_tokens:
+                raise ValueError(f"Unknown language {language!r}. "
+                                 f"Known: {sorted(self.language_tokens)}")
+            text = f"{self.language_tokens[language]} {text}"
+
+        encoding = self._tokenizer.encode(text)
+        return {"input_ids": encoding.ids, "attention_mask": encoding.attention_mask}
+
     def from_pretrained(self):
-        raise NotImplementedError
+        tokenizer_file = os.path.join(self.pretrained_path, "tokenizer.json")
+        config_file = os.path.join(self.pretrained_path, "tokenizer_config.json")
+        if not (os.path.exists(tokenizer_file) and os.path.exists(config_file)):
+            raise FileNotFoundError(f"No trained tokenizer in {self.pretrained_path}. "
+                                    "Call Tokenizer.train() first.")
+
+        # The saved config wins over the constructor arguments,
+        # so a loaded tokenizer always behaves like the one that was trained.
+        with open(config_file, encoding="utf-8") as f:
+            config = json.load(f)
+        self.model_type = config["model_type"]
+        self.min_frequency = config["min_frequency"]
+        self.max_length = config["max_length"]
+        self.language_tokens = config["language_tokens"]
+
+        self._tokenizer = HFTokenizer.from_file(tokenizer_file)
+        self._set_fixed_length()
+        return self
+
+    def save(self):
+        self._check_loaded()
+        os.makedirs(self.pretrained_path, exist_ok=True)
+        self._tokenizer.save(os.path.join(self.pretrained_path, "tokenizer.json"))
+
+        config = {
+            "model_type": self.model_type,
+            "vocab_size": self.vocab_size,
+            "min_frequency": self.min_frequency,
+            "max_length": self.max_length,
+            "pad_token": self.PAD_TOKEN,
+            "unk_token": self.UNK_TOKEN,
+            "language_tokens": self.language_tokens,
+        }
+        with open(os.path.join(self.pretrained_path, "tokenizer_config.json"), "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2, ensure_ascii=False)
+
+    def _set_fixed_length(self):
+        # Every output has exactly max_length ids, so sentences stack into one tensor.
+        pad_id = self._tokenizer.token_to_id(self.PAD_TOKEN)
+        self._tokenizer.enable_truncation(max_length=self.max_length)
+        self._tokenizer.enable_padding(pad_id=pad_id, pad_token=self.PAD_TOKEN,
+                                       length=self.max_length)
+
+    def _check_loaded(self):
+        if self._tokenizer is None:
+            raise RuntimeError("Tokenizer is not loaded. Call train() or from_pretrained() first.")
