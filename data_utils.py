@@ -1,19 +1,11 @@
-# XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-# ! This is the file for dataset and preprocessing objects.
-# !
-# !     Do not make any changes in Dataset class!
-# !     You need to update Preprocessor and Tokenizer 
-# !     classes.
-# !
-# !     You can add another class or method as needed.
-# !     You can also add required parameters to the methods.
-# !     You can also implement additional methods as required.
-# !     You can also use additional packages in this file.
-# !
-# ! Make sure that the final implementation is compatible with the
-# !     other classes and its methods. Be careful about the
-# !     input and output types of the methods.
-# XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+"""Data loading, preprocessing and tokenization.
+
+Dataset       reads a CSV and returns a DataLoader of (token ids, one-hot labels).
+Preprocessor  turns DataFrame rows into fixed-length id arrays and one-hot labels.
+Tokenizer     trainable BPE / word-level tokenizer with one token per language.
+
+The Dataset interface is fixed: the evaluation script depends on it.
+"""
 
 from torch.utils.data import TensorDataset, DataLoader
 import torch
@@ -52,6 +44,7 @@ class Preprocessor:
         self.feature_columns = feature_columns
         self.label_column = label_column
         self.tokenizer = tokenizer.from_pretrained()
+        self.num_classes = 2
 
         self.__dict__.update(kwargs)
 
@@ -66,14 +59,38 @@ class Preprocessor:
     def select_features(self, data: pd.DataFrame) -> np.ndarray:
         return data[self.feature_columns].values
 
-    ##########################################################################
-    # ! Update Preprocessor functions (preprocess_feature and select_labels)
-    ##########################################################################
-    def preprocess_features(self, data):
-        raise NotImplemented("!! Implement Preprocessor.preprocess_features function")
+    def preprocess_features(self, data: np.ndarray) -> np.ndarray:
+        """Turn the (N, len(feature_columns)) array into token ids of shape (N, max_length).
 
-    def prepare_labels(self, data):
-        raise NotImplemented("!! Implement Preprocessor.prepare_labels function")
+        Only the ids are returned. The padding mask is `ids != 0`,
+        so the model can rebuild it ([PAD] has id 0).
+        """
+        sentence_idx = self.feature_columns.index("sentence")
+        language_idx = (self.feature_columns.index("language")
+                        if "language" in self.feature_columns else None)
+
+        ids = []
+        for row in data:
+            language = row[language_idx] if language_idx is not None else None
+            ids.append(self.tokenizer.tokenize(row[sentence_idx], language)["input_ids"])
+
+        # Dataset turns this into a float32 tensor. Ids stay exact,
+        # because float32 holds every integer up to 2**24.
+        return np.array(ids, dtype=np.int64)
+
+    def prepare_labels(self, data: pd.DataFrame) -> np.ndarray:
+        """Return one-hot labels of shape (N, num_classes).
+
+        The evaluation script takes argmax over axis 1, so plain 0/1 labels would fail.
+        """
+        labels = data[self.label_column].to_numpy()
+        valid = set(range(self.num_classes))
+        unexpected = {int(label) for label in np.unique(labels)} - valid
+        if unexpected:
+            # Without this check, np.eye(2)[-1] would silently give [0, 1].
+            raise ValueError(f"Labels must be in {sorted(valid)}, found {sorted(unexpected)}")
+
+        return np.eye(self.num_classes, dtype=np.float32)[labels.astype(np.int64)]
 
 
 class Tokenizer:
