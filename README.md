@@ -42,13 +42,36 @@ pip install -r requirements.txt
 
 ## Usage
 
-Train:
+Log in to Weights & Biases once:
+
+```bash
+wandb login
+```
+
+Train with the default configuration. The tokenizer and the model go to
+`saved_objects/`:
 
 ```bash
 python main.py
 ```
 
-Evaluate the saved model on the validation split:
+Run an experiment in its own folder (`runs/` is not tracked):
+
+```bash
+python main.py --architecture bow --run-name bow --output-dir runs/bow
+```
+
+All options:
+
+```bash
+python main.py --help
+```
+
+The evaluation script builds the model without hyperparameters. A model in
+`saved_objects/` must therefore use the values in `DEFAULT_CONFIG` in
+`model.py`. `main.py` checks this after saving and prints a warning if not.
+
+Evaluate the saved model on the validation split (the script uses CUDA):
 
 ```bash
 python run_test.py --valid

@@ -9,6 +9,7 @@ data/
 
 # Training artifacts
 saved_objects/model.pt
+runs/
 wandb/
 
 # Editors / OS

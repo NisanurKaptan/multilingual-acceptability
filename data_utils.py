@@ -133,6 +133,13 @@ class Tokenizer:
         self._check_loaded()
         return self._tokenizer.get_vocab_size()
 
+    @property
+    def language_token_ids(self) -> Dict[str, int]:
+        """Id of each language token, e.g. {"english": 2}. Used for per-language metrics."""
+        self._check_loaded()
+        return {language: self._tokenizer.token_to_id(token)
+                for language, token in self.language_tokens.items()}
+
     def train(self, texts: List[str]):
         if self.model_type == "bpe":
             model = models.BPE(unk_token=self.UNK_TOKEN)

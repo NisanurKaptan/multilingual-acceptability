@@ -55,6 +55,10 @@ class Model(nn.Module):
         if pretrained_path is not None:
             state_dict = torch.load(self.pretrained_path, map_location="cpu", weights_only=True)
             self.load_state_dict(state_dict)
+            # The evaluation script never calls model.eval(). Without this line,
+            # dropout stays on during scoring and the score changes on every run.
+            # Trainer switches modes itself, so training is not affected.
+            self.eval()
 
         self.to(self.device)
 
