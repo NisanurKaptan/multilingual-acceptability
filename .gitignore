@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Data: not redistributed, see README for the source
+data/
+
+# Training artifacts
+saved_objects/model.pt
+wandb/
+
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/
+
+# Local documents
+*.pdf
+*.zip
