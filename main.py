@@ -6,6 +6,7 @@ always sits next to the tokenizer it was trained with.
 Examples:
     python main.py                                        # default config, saves to saved_objects/
     python main.py --architecture bow --run-name bow --output-dir runs/bow
+    python main.py --architecture transformer --lr 3e-4 --run-name tf --output-dir runs/tf
     python main.py --dropout 0.5 --weight-decay 0.01 --run-name reg --output-dir runs/reg
 """
 
@@ -20,7 +21,7 @@ import pandas as pd
 import torch
 
 from data_utils import Dataset, Preprocessor, Tokenizer
-from model import DEFAULT_CONFIG, Model, default_device
+from model import ARCHITECTURES, DEFAULT_CONFIG, Model, default_device
 from trainer_utils import Trainer
 
 FEATURES = ["language", "sentence"]
@@ -39,7 +40,8 @@ def parse_args():
                        help="tokenizer/ and model.pt are written here")
 
     group = parser.add_argument_group("tokenizer")
-    group.add_argument("--tokenizer-type", choices=["bpe", "word"], default="bpe")
+    group.add_argument("--tokenizer-type", choices=["bpe", "word"], default="word",
+                       help="word-level beat BPE in the experiments, see experiments/phase2_tokenizer.sh")
     group.add_argument("--vocab-size", type=int, default=4000)
     group.add_argument("--min-frequency", type=int, default=2)
     group.add_argument("--max-length", type=int, default=64)
@@ -48,11 +50,13 @@ def parse_args():
                             "the evaluation script always passes the language column)")
 
     group = parser.add_argument_group("model (defaults come from DEFAULT_CONFIG in model.py)")
-    group.add_argument("--architecture", choices=["bilstm", "bow"], default=DEFAULT_CONFIG["architecture"])
+    group.add_argument("--architecture", choices=ARCHITECTURES, default=DEFAULT_CONFIG["architecture"])
     group.add_argument("--embedding-dim", type=int, default=DEFAULT_CONFIG["embedding_dim"])
-    group.add_argument("--hidden-dim", type=int, default=DEFAULT_CONFIG["hidden_dim"])
+    group.add_argument("--hidden-dim", type=int, default=DEFAULT_CONFIG["hidden_dim"],
+                       help="RNN state per direction, CNN filters per kernel size, Transformer feed-forward width")
     group.add_argument("--num-layers", type=int, default=DEFAULT_CONFIG["num_layers"])
     group.add_argument("--dropout", type=float, default=DEFAULT_CONFIG["dropout"])
+    group.add_argument("--num-heads", type=int, default=DEFAULT_CONFIG["num_heads"], help="Transformer only")
 
     group = parser.add_argument_group("training")
     group.add_argument("--epochs", type=int, default=100)

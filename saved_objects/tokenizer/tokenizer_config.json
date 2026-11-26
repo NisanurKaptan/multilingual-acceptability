@@ -1,0 +1,13 @@
+{
+  "model_type": "word",
+  "vocab_size": 4000,
+  "min_frequency": 2,
+  "max_length": 64,
+  "pad_token": "[PAD]",
+  "unk_token": "[UNK]",
+  "language_tokens": {
+    "english": "[EN]",
+    "french": "[FR]",
+    "german": "[DE]"
+  }
+}
