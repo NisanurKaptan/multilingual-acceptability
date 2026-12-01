@@ -26,10 +26,12 @@ saved_objects/
   tokenizer/           tokenizer.json, tokenizer_config.json
   model.pt             trained weights
 data_utils.py          Dataset, Preprocessor, Tokenizer
-model.py               Model
+model.py               Model: BiLSTM (default), BiGRU, CNN, Transformer, bag of embeddings
 trainer_utils.py       Trainer (training loop, W&B logging)
 main.py                training entry point
 run_test.py            evaluation on the validation or test split
+experiments/           one script per experiment, summarize.py for result tables
+docs/                  experiment report
 ```
 
 ## Setup
@@ -77,8 +79,34 @@ Evaluate the saved model on the validation split (the script uses CUDA):
 python run_test.py --valid
 ```
 
+Rerun an experiment and print its results table (each run is logged to W&B
+and appended to `runs/results.jsonl`):
+
+```bash
+./experiments/phase2_tokenizer.sh
+python experiments/summarize.py --group p2-tokenizer
+```
+
 ## Results
 
-Work in progress.
+The final model is a word-level tokenizer (vocabulary 4000) with a
+bidirectional LSTM, trained with class-weighted cross-entropy and early
+stopping on validation macro F1.
 
-- Experiment report (Weights & Biases): TBD
+| | validation macro F1 |
+|---|---|
+| submitted model | 0.6130 |
+| final setting, mean ± std of 12 runs | 0.5974 ± 0.0068 |
+
+What mattered most, from 117 runs with three seeds per setting:
+
+- A word-level tokenizer beat BPE by about 0.02. Rare words mapped to
+  `[UNK]` seem to help rather than hurt.
+- Word order matters a little: the BiLSTM beat an order-blind bag of
+  embeddings by about 0.01, in two separate experiments.
+- Regularization, model size, a second layer, GRU or CNN instead of LSTM:
+  no gain beyond seed noise. A Transformer trained from scratch fell behind.
+
+Full write-up with all tables: [docs/experiment-report.md](docs/experiment-report.md).
+
+- Training curves and runs (Weights & Biases): TBD
