@@ -32,10 +32,10 @@ not used for decisions.
   the evaluation script prints. It is noisier than val F1.
 
 **How large is the noise?** Every setting runs with seeds 0, 1 and 2, and the
-tables show mean ± standard deviation. Training on Apple MPS is not
-bit-reproducible, so the same setting with the same seeds also gives
-different results. The final setting ran four times (in experiments 2, 3, 4
-and 5): the three-seed means of val F1 were 0.5942, 0.5947, 0.5982 and 0.6024.
+tables show mean ± standard deviation. The same setting with the same seeds
+also gave different results in different experiments. Non-deterministic
+operations on Apple MPS are a likely cause, but this was not tested. The final
+setting ran four times (in experiments 2, 3, 4 and 5): the three-seed means of val F1 were 0.5942, 0.5947, 0.5982 and 0.6024.
 Over all 12 runs: val F1 0.5974 ± 0.0068, run_test F1 0.5906 ± 0.0113.
 
 So a difference below about 0.02 is not taken as real, unless it points the
@@ -114,8 +114,11 @@ Unknown-word rate on the validation split:
 | word-8000 | 4726 | 8.8 | 7.5% | 36% / 46% / 68% |
 | bpe-4000 | 4000 | 10.7 | 0.0% | 0% / 0% / 0% |
 
-- Word-level 4000 beats BPE: all three word-level runs score above all nine
-  BPE runs, and it wins seed by seed against BPE of the same size.
+- Word-level 4000 beats BPE: in this experiment its three runs score above all
+  nine BPE runs, and it wins seed by seed against BPE of the same size. Pooled
+  over all experiments, the word-level setting has val F1 0.5974 ± 0.0068 (12
+  runs) and the same model with BPE 4000 has 0.5801 ± 0.0070 (9 runs); the two
+  ranges overlap slightly (one BPE run is above the worst word-level run).
 - A request for 8000 words gives 4726, all words seen at least twice. The
   726 extra words occur only two or three times. Adding them lowers both
   metrics in every seed, and the best epoch comes earlier (4.3 against 11.3).
@@ -150,7 +153,7 @@ learning rate {3e-4, 3e-3} at hidden 128 and one layer.
 - Capacity has no effect: 612k to 2.88M parameters stay within 0.01 val F1.
   A second layer helps in none of the three sizes beyond noise; at hidden 64
   and 256 it makes the peak come earlier.
-- Hidden 256 has the highest mean but two to four times the spread of hidden
+- Hidden 256 has the highest mean but more than twice the spread of hidden
   128, and one lucky seed carries its mean.
 - Learning rate 3e-4 is worse in every seed. It may be cut short by early
   stopping with patience 5; this was not checked. 3e-3 is within noise of
@@ -219,14 +222,14 @@ the highest val F1 is the submitted model: `p4-full-s2`, W&B run `uuer26v4`.
 
 The evaluation script gives the same score (0.613646 on validation) on MPS and
 on CPU. The best of 12 noisy runs is partly luck on the validation split, so
-the expected score on unseen data is closer to the mean of the 12 runs: about
-0.59 to 0.61.
+the expected score on unseen data is closer to the mean of the 12 runs: roughly
+0.59, if the test split resembles the validation split.
 
 ## What mattered
 
 | choice | val F1 effect | evidence |
 |---|---|---|
-| word-level tokenizer instead of BPE | about +0.02 | strong: runs do not overlap |
+| word-level tokenizer instead of BPE | about +0.017 | strong: ranges of 12 and 9 runs overlap by one run |
 | word order (BiLSTM instead of bag of embeddings) | about +0.012 | medium: found in two experiments |
 | inverse-frequency class weights | about +0.008 | weak: within noise |
 | dropout 0.3 instead of 0.5 | about +0.022 | strong: six of six pairs |
@@ -234,8 +237,8 @@ the expected score on unseen data is closer to the mean of the 12 runs: about
 
 ## Limitations
 
-- Three seeds per setting; with MPS non-determinism, a single three-seed mean
-  still moves by about ±0.01.
+- Three seeds per setting. Repeating the same setting and seeds moved the
+  three-seed mean of run_test F1 by up to 0.023 (0.5816 to 0.6046).
 - Per-language F1 rests on 19 to 271 unacceptable sentences per language.
 - The tokenizer hypothesis and the Transformer explanation are not tested
   directly.
