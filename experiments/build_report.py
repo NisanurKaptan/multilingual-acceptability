@@ -61,6 +61,8 @@ def per_run(group, *panels):
     return wr.PanelGrid(runsets=[runset(group)], panels=list(panels))
 
 
+MEMBERS = "Name in [{}]".format(", ".join(
+    f"'{p}-s{s}'" for p in ["p2-word-4000", "p3-h128-l1-lr1e-3", "p4-full", "p5-bilstm"] for s in range(3)))
 VAL_F1 = "validation macro F1 per epoch (mean ± std over seeds)"
 
 PANELS = {
@@ -89,10 +91,11 @@ PANELS = {
     "Experiment 5": [grouped(
         "p5-architectures", ["architecture", "lr"], best_bar(0), curve(1, VAL_F1, "val/f1_macro"))],
     "Final model": [wr.PanelGrid(
-        runsets=[wr.Runset(entity=ENTITY, project=PROJECT, name="submitted run", filters="Name = 'p4-full-s2'")],
-        panels=[wr.LinePlot(title="macro F1 per epoch (weights of the best epoch are kept)", x="epoch",
-                            y=["train/f1_macro", "val/f1_macro"], layout=at(0)),
-                wr.LinePlot(title="loss per epoch", x="epoch", y=["train/loss", "val/loss"], layout=at(1))])],
+        runsets=[wr.Runset(entity=ENTITY, project=PROJECT, name="the 12 ensemble members", filters=MEMBERS)],
+        panels=[wr.LinePlot(title="validation macro F1 per epoch, one line per member", x="epoch",
+                            y=["val/f1_macro"], max_runs_to_show=12, layout=at(0)),
+                wr.BarPlot(title="best validation macro F1 per member", metrics=[BEST_KEY],
+                           max_runs_to_show=12, max_bars_to_show=12, orientation="h", layout=at(1))])],
 }
 
 

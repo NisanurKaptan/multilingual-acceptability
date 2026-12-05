@@ -211,19 +211,31 @@ Kept: BiLSTM.
 
 ## Final model
 
-The final setting ran 12 times (four experiments × three seeds). The run with
-the highest val F1 is the submitted model: `p4-full-s2`, W&B run `uuer26v4`.
+The final setting ran 12 times (four experiments × three seeds). The
+submitted model is an ensemble of all 12 runs: each run predicts class
+probabilities, and the ensemble averages them. No member is trained again and
+none is chosen by its validation score.
 
 | | val F1 | run_test F1 |
 |---|---|---|
-| submitted run | 0.6130 | 0.6136 |
-| final setting, mean of 12 runs | 0.5974 ± 0.0068 | 0.5906 ± 0.0113 |
+| **submitted: ensemble of the 12 runs** | **0.6116** | **0.6142** |
+| ensemble of 3 seeds, mean of the 4 experiments | 0.6048 | 0.6074 |
+| single run, mean of 12 | 0.5974 ± 0.0068 | 0.5906 ± 0.0113 |
+| single run with the highest val F1 (`p4-full-s2`) | 0.6130 | 0.6136 |
 | reference baseline (test split) | | 0.5518 |
 
-The evaluation script gives the same score (0.613646 on validation) on MPS and
-on CPU. The best of 12 noisy runs is partly luck on the validation split, so
-the expected score on unseen data is closer to the mean of the 12 runs: roughly
-0.59, if the test split resembles the validation split.
+- Averaging helps every time: each three-seed ensemble beats the mean of its
+  own three runs (4 of 4), and 12 runs beat 3.
+- The best single run scores about as high, but it was picked out of 12 by its
+  validation score, so part of its score is luck on this split. The ensemble
+  involves no such choice, so its validation score is the more honest
+  estimate for unseen data.
+- An ensemble of BiLSTM, CNN and GRU runs (9 models) was not better (val F1
+  0.6031).
+
+The evaluation script gives 0.614235 on validation, on both MPS and CPU. The
+file holds 12 BiLSTMs (37 MB) and scores the validation split in about 0.4 s on
+a CPU.
 
 ## What mattered
 
@@ -233,6 +245,7 @@ the expected score on unseen data is closer to the mean of the 12 runs: roughly
 | word order (BiLSTM instead of bag of embeddings) | about +0.012 | medium: found in two experiments |
 | inverse-frequency class weights | about +0.008 | weak: within noise |
 | dropout 0.3 instead of 0.5 | about +0.022 | strong: six of six pairs |
+| ensemble of 12 runs instead of one run | about +0.014 | medium: 4 of 4 three-seed ensembles beat their runs |
 | language token, weight decay, capacity, learning rate 1e-3 vs 3e-3, GRU or CNN | none | |
 
 ## Limitations

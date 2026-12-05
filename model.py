@@ -9,6 +9,11 @@ Every architecture embeds the tokens, encodes them, pools over the real
     "transformer"  embedding + positions -> Transformer encoder -> masked max-pooling -> linear
     "bow"          embedding -> masked mean-pooling -> MLP                             (order-blind baseline)
 
+With ensemble_size > 1 the model holds that many independent members of the
+configured architecture and averages their class probabilities. Members are
+trained one at a time (main.py uses ensemble_size 1) and joined afterwards by
+experiments/build_ensemble.py.
+
 The evaluation script builds the model with only input_dim, output_dim, device
 and pretrained_path. So the hyperparameters of the submitted model must be the
 defaults in DEFAULT_CONFIG, or the saved weights will not fit.
@@ -29,6 +34,7 @@ DEFAULT_CONFIG = {
     "num_layers": 1,     # RNN and Transformer layers (the CNN has one layer)
     "dropout": 0.3,
     "num_heads": 4,      # Transformer only; must divide embedding_dim
+    "ensemble_size": 12, # members whose probabilities are averaged; 1 is a single model
 }
 
 CNN_KERNEL_SIZES = (2, 3, 4)  # filters look at word bigrams, trigrams and 4-grams
@@ -82,6 +88,15 @@ class Model(nn.Module):
         torch.save({key: value.cpu() for key, value in self.state_dict().items()}, path)
 
     def init_model(self):
+        if self.ensemble_size > 1:
+            # Members are complete single models; the ensemble has no layers of its own.
+            member_config = {**self.config, "ensemble_size": 1}
+            self.members = nn.ModuleList(
+                Model(self.input_dim, self.output_dim, device="cpu", **member_config)
+                for _ in range(self.ensemble_size)
+            )
+            return
+
         self.embedding = nn.Embedding(self.input_dim, self.embedding_dim, padding_idx=PAD_ID)
         self.dropout_layer = nn.Dropout(self.dropout)
 
@@ -133,6 +148,12 @@ class Model(nn.Module):
 
     def forward(self, x):
         """x: (batch, seq_len) token ids, float because of Dataset. Returns logits (batch, output_dim)."""
+        if self.ensemble_size > 1:
+            # Mean of the members' probabilities, returned as log-probabilities:
+            # argmax gives the same class, and cross-entropy accepts them as logits.
+            probs = torch.stack([torch.softmax(member(x), dim=-1) for member in self.members]).mean(dim=0)
+            return torch.log(probs.clamp_min(torch.finfo(probs.dtype).tiny))
+
         x = x.long()
         mask = x != PAD_ID                                   # (B, L), True on real tokens
         # A row of only [PAD] keeps its first position, so pooling has one value to use.

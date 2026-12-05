@@ -50,8 +50,8 @@ Log in to Weights & Biases once:
 wandb login
 ```
 
-Train with the default configuration. The tokenizer and the model go to
-`saved_objects/`:
+Train one ensemble member with the default configuration. The tokenizer
+and the model go to `runs/default/`:
 
 ```bash
 python main.py
@@ -71,7 +71,10 @@ python main.py --help
 
 The evaluation script builds the model without hyperparameters. A model in
 `saved_objects/` must therefore use the values in `DEFAULT_CONFIG` in
-`model.py`. `main.py` checks this after saving and prints a warning if not.
+`model.py`, which describe an ensemble of 12 members. A single run does not
+load with them, and `main.py` says so after saving. Finished runs (all trained
+with the same tokenizer) are joined into `saved_objects/model.pt` with
+`experiments/build_ensemble.py`.
 
 Evaluate the saved model on the validation split (the script uses CUDA):
 
@@ -89,14 +92,15 @@ python experiments/summarize.py --group p2-tokenizer
 
 ## Results
 
-The final model is a word-level tokenizer (vocabulary 4000) with a
-bidirectional LSTM, trained with class-weighted cross-entropy and early
-stopping on validation macro F1.
+The final model is an ensemble of 12 bidirectional LSTMs (same settings,
+different seeds) that averages their class probabilities. Each member uses a
+word-level tokenizer (vocabulary 4000) and is trained with class-weighted
+cross-entropy and early stopping on validation macro F1.
 
 | | validation macro F1 |
 |---|---|
-| submitted model | 0.6130 |
-| final setting, mean ± std of 12 runs | 0.5974 ± 0.0068 |
+| submitted ensemble of 12 runs | 0.6116 |
+| single run, mean ± std of 12 runs | 0.5974 ± 0.0068 |
 
 What mattered most, from 117 runs with three seeds per setting:
 

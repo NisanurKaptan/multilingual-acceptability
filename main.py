@@ -4,7 +4,7 @@ Each run writes <output-dir>/tokenizer/ and <output-dir>/model.pt, so a model
 always sits next to the tokenizer it was trained with.
 
 Examples:
-    python main.py                                        # default config, saves to saved_objects/
+    python main.py                                        # one ensemble member, saves to runs/default/
     python main.py --architecture bow --run-name bow --output-dir runs/bow
     python main.py --architecture transformer --lr 3e-4 --run-name tf --output-dir runs/tf
     python main.py --dropout 0.5 --weight-decay 0.01 --run-name reg --output-dir runs/reg
@@ -36,7 +36,8 @@ def parse_args():
     group = parser.add_argument_group("data and output")
     group.add_argument("--train-path", default="./data/train.csv")
     group.add_argument("--valid-path", default="./data/validation.csv")
-    group.add_argument("--output-dir", default="./saved_objects",
+    # Not saved_objects/: that folder holds the submitted ensemble, and one run is one member.
+    group.add_argument("--output-dir", default="./runs/default",
                        help="tokenizer/ and model.pt are written here")
 
     group = parser.add_argument_group("tokenizer")
@@ -57,6 +58,10 @@ def parse_args():
     group.add_argument("--num-layers", type=int, default=DEFAULT_CONFIG["num_layers"])
     group.add_argument("--dropout", type=float, default=DEFAULT_CONFIG["dropout"])
     group.add_argument("--num-heads", type=int, default=DEFAULT_CONFIG["num_heads"], help="Transformer only")
+    # Not the DEFAULT_CONFIG value: each run trains one member, and
+    # experiments/build_ensemble.py joins finished runs into the ensemble.
+    group.add_argument("--ensemble-size", type=int, default=1,
+                       help="members trained jointly (default 1; see experiments/build_ensemble.py)")
 
     group = parser.add_argument_group("training")
     group.add_argument("--epochs", type=int, default=100)
@@ -97,7 +102,8 @@ def check_loadable(tokenizer_path: str, model_path: str):
         print(f"Loads with DEFAULT_CONFIG: {model_path}")
     except RuntimeError:
         print(f"WARNING: {model_path} does not load with DEFAULT_CONFIG in model.py. "
-              "run_test.py would fail. Copy this run's model settings into DEFAULT_CONFIG before submitting.")
+              "run_test.py would fail. A single run is one ensemble member: join runs with "
+              "experiments/build_ensemble.py, or copy this run's settings into DEFAULT_CONFIG.")
 
 
 def main():
