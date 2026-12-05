@@ -13,6 +13,7 @@ import torch
 from typing import Dict, List, Tuple
 import json
 import os
+import warnings
 
 import pandas as pd
 import numpy as np
@@ -167,14 +168,28 @@ class Tokenizer:
 
     def tokenize(self, text: str, language: str = None) -> Dict:
         self._check_loaded()
-        if language is not None:
-            if language not in self.language_tokens:
-                raise ValueError(f"Unknown language {language!r}. "
-                                 f"Known: {sorted(self.language_tokens)}")
-            text = f"{self.language_tokens[language]} {text}"
+        language_token = self._language_token(language)
+        if language_token is not None:
+            text = f"{language_token} {text}"
 
         encoding = self._tokenizer.encode(text)
         return {"input_ids": encoding.ids, "attention_mask": encoding.attention_mask}
+
+    def _language_token(self, language):
+        """The token for a language name such as "english", or None.
+
+        "English " and "english" give the same token. An unknown or missing
+        language gives no token with a warning, so that one unexpected row in
+        an evaluation file does not stop the whole evaluation.
+        """
+        if language is None or (isinstance(language, float) and np.isnan(language)):
+            return None
+        name = str(language).strip().lower()
+        if name in self.language_tokens:
+            return self.language_tokens[name]
+        warnings.warn(f"Unknown language {language!r}, no language token added. "
+                      f"Known: {sorted(self.language_tokens)}")
+        return None
 
     def from_pretrained(self):
         tokenizer_file = os.path.join(self.pretrained_path, "tokenizer.json")
